@@ -16,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { redirect } from "next/navigation";
 
 const capabilities = [
   {
@@ -40,6 +41,9 @@ const capabilities = [
 
 export default async function Home() {
   const { userId } = await auth();
+  if (userId) {
+    redirect("/dashboard");
+  }
 
   return (
     <main className="min-h-screen bg-background">
@@ -55,8 +59,8 @@ export default async function Home() {
             <Link href="/sign-in">Sign in</Link>
           </Button>
           <Button asChild size="sm">
-            <Link href={userId ? "/dashboard" : "/sign-up"}>
-              {userId ? "Open workspace" : "Get started"}
+            <Link href="/sign-up">
+              Get started
               <ArrowRight className="ml-2 size-4" />
             </Link>
           </Button>
@@ -80,8 +84,8 @@ export default async function Home() {
           </div>
           <div className="flex flex-wrap gap-3">
             <Button asChild size="lg">
-              <Link href={userId ? "/dashboard" : "/sign-up"}>
-                {userId ? "Go to workspace" : "Start with a repository"}
+              <Link href="/sign-up">
+                Start with a repository
                 <ArrowRight className="ml-2 size-4" />
               </Link>
             </Button>
