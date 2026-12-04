@@ -1,4 +1,4 @@
-import { Document } from "langchain/document";
+import type { Document } from "@langchain/core/documents";
 import { GEMINI_MODEL, generateTextWithFallback } from "./ai-provider";
 import { createServerLogger } from "./server-logger";
 
