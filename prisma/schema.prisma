@@ -2,111 +2,278 @@
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
 generator client {
-    provider = "prisma-client-js"
-    previewFeatures = ["postgresqlExtensions"]
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
-    provider = "postgresql"
-    url      = env("DATABASE_URL")
-    extensions = [vector]
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
 }
 
 model User {
-    id        String   @id @default(cuid())
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    imageUrl  String?
-    firstName String?
-    lastName  String?
+  imageUrl  String?
+  firstName String?
+  lastName  String?
 
-    emailAddress String? @unique
+  emailAddress String? @unique
 
-    credits Int @default(150)
+  credits Int @default(150)
 
-    userToProjects UserToProject[]
+  userToProjects UserToProject[]
 
-    questionsAsked Question[]
+  questionsAsked Question[]
+}
+
+enum ProjectRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum IndexStatus {
+  IDLE
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum AuditAction {
+  PROJECT_CREATED
+  PROJECT_ARCHIVED
+  PROJECT_MEMBER_ADDED
+  REPOSITORY_INDEX_STARTED
+  REPOSITORY_INDEX_SUCCEEDED
+  REPOSITORY_INDEX_FAILED
+  AI_QUESTION_ASKED
+  AI_ANSWER_SAVED
+  PULL_REQUEST_SYNC_STARTED
+  PULL_REQUEST_SYNC_SUCCEEDED
+  PULL_REQUEST_SYNC_FAILED
+  AI_AGENT_RUN_STARTED
+  AI_AGENT_RUN_SUCCEEDED
+  AI_AGENT_RUN_FAILED
+  AI_AGENT_CHANGE_APPROVED
 }
 
 model Project {
-    id        String   @id @default(cuid())
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    name      String
-    githubUrl String?
+  name               String
+  githubUrl          String?
+  embeddingModel     String?
+  defaultBranch      String?
+  indexedCommitSha   String?
+  indexStatus        IndexStatus @default(IDLE)
+  indexError         String?
+  lastIndexStartedAt DateTime?
+  lastIndexHeartbeatAt DateTime?
+  lastIndexedAt      DateTime?
 
-    deletedAt DateTime?
+  deletedAt DateTime?
 
-    userToProjects UserToProject[]
+  userToProjects UserToProject[]
 
-    commits Commit[]
+  commits Commit[]
 
+  repositoryFiles      RepositoryFile[]
+  SourceCodeEmbeddings SourceCodeEmbeddings[]
+  indexingJobs         RepositoryIndexJob[]
+  auditLogs            AuditLog[]
 
-    SourceCodeEmbeddings SourceCodeEmbeddings[]
-
-    savedQuestions Question[]
+  savedQuestions Question[]
+  pullRequests   PullRequest[]
 }
 
 model UserToProject {
-    id        String   @id @default(cuid())
-    userId    String
-    projectId String  
+  id        String      @id @default(cuid())
+  userId    String
+  projectId String
+  role      ProjectRole @default(MEMBER)
 
-    user User    @relation(fields: [userId], references: [id])
-    project Project @relation(fields: [projectId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+  project Project @relation(fields: [projectId], references: [id])
 
-    @@unique([userId, projectId])
+  @@unique([userId, projectId])
 }
 
-model SourceCodeEmbeddings { 
-    id        String   @id @default(cuid())
+model SourceCodeEmbeddings {
+  id String @id @default(cuid())
 
-    summaryEmbeddings Unsupported("vector(768)")?
-    sourceCode String
-    fileName String
-    summary String
+  summaryEmbeddings Unsupported("vector(768)")?
+  sourceCode        String
+  fileName          String
+  summary           String
+  language          String?
+  branch            String?
+  commitSha         String?
+  startLine         Int?
+  endLine           Int?
+  chunkType         String?
+  chunkHash         String?
 
-    projectId String
-    project   Project @relation(fields: [projectId], references: [id]) 
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id])
+
+  repositoryFileId String?
+  repositoryFile   RepositoryFile? @relation(fields: [repositoryFileId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, fileName])
+  @@index([projectId, chunkHash])
+  @@index([repositoryFileId])
+}
+
+model RepositoryFile {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  path      String
+  blobSha   String
+  branch    String
+  commitSha String
+  language  String?
+  byteSize  Int
+  summary   String?
+  indexedAt DateTime               @default(now())
+  chunks    SourceCodeEmbeddings[]
+
+  @@unique([projectId, branch, path])
+  @@index([projectId, blobSha])
 }
 
 model Question {
-    id String @id @default(cuid())
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    question String
-    answer String
+  question String
+  answer   String
 
-    filesReferences Json?
+  filesReferences Json?
 
-    projectId String
-    project   Project @relation(fields: [projectId], references: [id])
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id])
 
-    userId String
-    user   User @relation(fields: [userId], references: [id])
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
 }
 
 model Commit {
-    id        String   @id @default(cuid())
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-    projectId String
-    project   Project @relation(fields: [projectId], references: [id])
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id])
 
-    commitMessage String
-    commitHash    String
-    commitAuthorName String
-    commitAuthorAvatar String
-    commitDate String
+  commitMessage      String
+  commitHash         String
+  commitAuthorName   String
+  commitAuthorAvatar String
+  commitDate         String
 
-    //ai summary
-    summary String
+  //ai summary
+  summary String
 
+  @@unique([projectId, commitHash])
 }
 
+model PullRequest {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  number         Int
+  title          String
+  body           String?
+  state          String
+  draft          Boolean  @default(false)
+  headBranch     String
+  baseBranch     String
+  authorLogin    String?
+  authorAvatar   String?
+  htmlUrl        String
+  mergeableState String?
+  additions      Int      @default(0)
+  deletions      Int      @default(0)
+  changedFiles   Int      @default(0)
+  aiSummary      String?
+  aiReview       Json?
+  syncedAt       DateTime @default(now())
+
+  files PullRequestFile[]
+
+  @@unique([projectId, number])
+  @@index([projectId, updatedAt])
+}
+
+model PullRequestFile {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  pullRequestId String
+  pullRequest   PullRequest @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+
+  filename         String
+  status           String
+  additions        Int     @default(0)
+  deletions        Int     @default(0)
+  changes          Int     @default(0)
+  patch            String?
+  previousFilename String?
+
+  @@unique([pullRequestId, filename])
+  @@index([pullRequestId])
+}
+
+model RepositoryIndexJob {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  status          IndexStatus @default(QUEUED)
+  branch          String?
+  commitSha       String?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  error           String?
+  filesDiscovered Int         @default(0)
+  filesIndexed    Int         @default(0)
+  filesFailed     Int         @default(0)
+
+  @@index([projectId, status])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  userId   String
+  action   AuditAction
+  metadata Json?
+
+  @@index([projectId, createdAt])
+  @@index([userId, createdAt])
+}

@@ -1,248 +1,189 @@
-"use client"
+import { auth } from "@clerk/nextjs/server";
+import {
+  ArrowRight,
+  Bot,
+  Braces,
+  GitBranch,
+  Github,
+  Search,
+} from "lucide-react";
+import Link from "next/link";
 
-import { useState, useEffect } from "react"
-import Link from "next/link"
-import Image from "next/image"
-import { motion } from "framer-motion"
-import { Button } from "@/components/ui/button"
-import { Github, Code, Search, Share, ChevronRight, Terminal, Sparkles } from 'lucide-react'
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 
-export default function Home() {
-  const [isTyping, setIsTyping] = useState(true)
-  const [currentTextIndex, setCurrentTextIndex] = useState(0)
-  const [typedText, setTypedText] = useState("")
-  
-  const questions = [
-    "How does the authentication flow work?",
-    "Where is the user data being processed?",
-    "What dependencies does this component have?",
-    "Show me all API endpoints for users",
-  ]
+const capabilities = [
+  {
+    icon: GitBranch,
+    title: "Repository context",
+    description:
+      "Index supported files from a GitHub repository, with incremental updates when file contents change.",
+  },
+  {
+    icon: Search,
+    title: "Hybrid retrieval",
+    description:
+      "Combine semantic similarity and keyword matching to find relevant code sections for a question.",
+  },
+  {
+    icon: Bot,
+    title: "Answers with sources",
+    description:
+      "Ask about your codebase and inspect the retrieved file excerpts, line ranges, and GitHub source links.",
+  },
+];
 
-  useEffect(() => {
-    if (!isTyping) return
-    
-    const question = questions[currentTextIndex]
-    //@ts-ignore
-    if (typedText.length < question.length) {
-      const timeout = setTimeout(() => {
-        //@ts-ignore
-        setTypedText(question.substring(0, typedText.length + 1))
-      }, 50)
-      return () => clearTimeout(timeout)
-    } else {
-      const timeout = setTimeout(() => {
-        setTypedText("")
-        setCurrentTextIndex((currentTextIndex + 1) % questions.length)
-      }, 2000)
-      return () => clearTimeout(timeout)
-    }
-  }, [typedText, isTyping, currentTextIndex, questions])
-
-  const container = {
-    hidden: { opacity: 0 },
-    show: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1,
-        delayChildren: 0.3,
-      },
-    },
-  }
-
-  const item = {
-    hidden: { y: 20, opacity: 0 },
-    show: { y: 0, opacity: 1, transition: { type: "spring", stiffness: 300, damping: 24 } },
-  }
+export default async function Home() {
+  const { userId } = await auth();
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col items-center">
-      {/* Hero Section */}
-      <div className="w-full max-w-7xl px-6 py-24 md:py-32 flex flex-col items-center">
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="text-center max-w-3xl mb-12"
-        >
-          <div className="inline-block mb-4">
-            <motion.div
-              initial={{ scale: 0 }}
-              animate={{ scale: 1 }}
-              transition={{ type: "spring", stiffness: 260, damping: 20, delay: 0.1 }}
-              className="bg-primary/10 rounded-full p-3 inline-block"
-            >
-              <Sparkles className="h-6 w-6 text-primary" />
-            </motion.div>
+    <main className="min-h-screen bg-background">
+      <header className="mx-auto flex h-16 max-w-6xl items-center justify-between border-b px-4 sm:px-6">
+        <Link href="/" className="flex items-center gap-2 font-semibold">
+          <div className="flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <Braces className="size-4" />
           </div>
-          
-          <h1 className="text-5xl sm:text-6xl font-bold tracking-tight mb-6 bg-clip-text text-transparent bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-gray-400">
-            Understand Your Codebase with AI
-          </h1>
-          
-          <p className="text-xl text-muted-foreground mb-8">
-            Ask natural language questions about your code, and get instant answers powered by AI.
+          DevSyncAI
+        </Link>
+        <nav className="flex items-center gap-2">
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/sign-in">Sign in</Link>
+          </Button>
+          <Button asChild size="sm">
+            <Link href={userId ? "/dashboard" : "/sign-up"}>
+              {userId ? "Open workspace" : "Get started"}
+              <ArrowRight className="ml-2 size-4" />
+            </Link>
+          </Button>
+        </nav>
+      </header>
+
+      <section className="mx-auto grid max-w-6xl gap-12 px-4 py-20 sm:px-6 md:py-28 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
+        <div className="space-y-7">
+          <p className="inline-flex items-center gap-2 rounded-full border bg-muted/40 px-3 py-1 text-xs font-medium text-muted-foreground">
+            <Github className="size-3.5" />
+            Repository intelligence for engineering teams
           </p>
-          
-          <div className="flex flex-wrap gap-4 justify-center">
-            <Link href="/dashboard">
-              <Button size="lg" className="rounded-full px-8 group">
-                Get Started
-                <ChevronRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </Button>
-            </Link>
-            <Link href="https://github.com/your-repo" target="_blank">
-              <Button variant="outline" size="lg" className="rounded-full">
-                <Github className="mr-2 size-5" /> View on GitHub
-              </Button>
-            </Link>
-          </div>
-        </motion.div>
-
-        {/* Demo Section */}
-        <motion.div 
-          initial={{ opacity: 0, y: 40 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, delay: 0.3 }}
-          className="w-full max-w-4xl mx-auto rounded-xl border shadow-lg overflow-hidden bg-card"
-        >
-          <div className="bg-muted p-3 flex items-center gap-2 border-b">
-            <div className="flex gap-1.5">
-              <div className="w-3 h-3 rounded-full bg-red-500"></div>
-              <div className="w-3 h-3 rounded-full bg-yellow-500"></div>
-              <div className="w-3 h-3 rounded-full bg-green-500"></div>
-            </div>
-            <div className="text-xs font-mono text-muted-foreground flex-1 text-center">
-              AI Code Assistant
-            </div>
-          </div>
-          
-          <div className="p-6 bg-black/5 dark:bg-white/5">
-            <div className="flex items-start gap-4">
-              <div className="mt-1 bg-primary/20 text-primary rounded-full p-2">
-                <Terminal className="h-5 w-5" />
-              </div>
-              <div className="flex-1">
-                <div className="font-medium mb-1">Ask anything about your code</div>
-                <div className="relative">
-                  <div className="font-mono text-sm bg-card rounded-lg p-3 border">
-                    <span className="text-primary-foreground/70">{">"}</span> {typedText}
-                    <span className="inline-block w-2 h-4 bg-primary animate-pulse ml-0.5"></span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            
-            <div className="mt-6 flex items-start gap-4">
-              <div className="mt-1 bg-green-500/20 text-green-600 dark:text-green-400 rounded-full p-2">
-                <Sparkles className="h-5 w-5" />
-              </div>
-              <div className="flex-1">
-                <div className="font-medium mb-1">AI Response</div>
-                <div className="bg-card rounded-lg p-3 border">
-                  <div className="text-sm space-y-2">
-                    <p>Here's how the authentication flow works in your app:</p>
-                    <div className="bg-muted/50 p-2 rounded font-mono text-xs overflow-x-auto">
-                      1. User submits credentials via <span className="text-blue-600 dark:text-blue-400">auth/login</span><br />
-                      2. Validation in <span className="text-blue-600 dark:text-blue-400">src/lib/auth.js</span><br />
-                      3. JWT token generated and stored in HTTP-only cookie<br />
-                      4. Redirect to dashboard with active session
-                    </div>
-                    <p>The main authentication logic is in these files:</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </motion.div>
-      </div>
-
-      {/* Feature Section */}
-      <div className="w-full bg-muted/30">
-        <motion.div 
-          variants={container}
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true, amount: 0.3 }}
-          className="max-w-7xl mx-auto w-full py-24 px-6"
-        >
-          <div className="text-center mb-16">
-            <h2 className="text-3xl font-bold mb-4">Powerful Features</h2>
-            <p className="text-muted-foreground max-w-2xl mx-auto">
-              Our AI-powered tool helps you navigate and understand complex codebases with ease.
+          <div className="space-y-4">
+            <h1 className="max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl md:text-6xl">
+              Understand the code you inherited.
+            </h1>
+            <p className="max-w-xl text-lg leading-8 text-muted-foreground">
+              Connect a GitHub repository, explore its indexed source, and get
+              AI answers grounded in files you can inspect.
             </p>
           </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div className="flex flex-wrap gap-3">
+            <Button asChild size="lg">
+              <Link href={userId ? "/dashboard" : "/sign-up"}>
+                {userId ? "Go to workspace" : "Start with a repository"}
+                <ArrowRight className="ml-2 size-4" />
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="lg">
+              <Link href="/sign-in">Sign in</Link>
+            </Button>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Grounded code Q&A · Source links · Incremental indexing
+          </p>
+        </div>
+
+        <Card className="overflow-hidden border-border/80 shadow-sm">
+          <div className="flex items-center justify-between border-b bg-muted/40 px-5 py-3">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <div className="size-2 rounded-full bg-primary" />
+              How it works
+            </div>
+            <span className="text-xs text-muted-foreground">
+              Repository flow
+            </span>
+          </div>
+          <div className="space-y-0 p-5">
             {[
               {
-                icon: <Code className="h-10 w-10" />,
-                title: "Ask in Plain English",
-                description: "No need to search files manually. Just ask your question and let the AI find the answer.",
+                step: "01",
+                title: "Connect a repository",
+                detail: "Choose the GitHub project you want to understand.",
               },
               {
-                icon: <Search className="h-10 w-10" />,
-                title: "Smart Code Search",
-                description: "Semantic search powered by embeddings helps you find the most relevant files instantly.",
+                step: "02",
+                title: "Index source files",
+                detail: "Relevant files are filtered, chunked, and embedded.",
               },
               {
-                icon: <Share className="h-10 w-10" />,
-                title: "Save & Share",
-                description: "Store useful answers and share them with your team to boost collaboration.",
+                step: "03",
+                title: "Ask with context",
+                detail:
+                  "Answers include the file excerpts used to ground them.",
               },
-            ].map((feature, index) => (
-              <motion.div
-                key={index}
-                variants={item}
-                whileHover={{ y: -5, transition: { duration: 0.2 } }}
-                className="bg-card border rounded-xl p-6 shadow-sm hover:shadow-md transition-all"
+            ].map((item, index) => (
+              <div
+                key={item.step}
+                className="flex gap-4 py-5 first:pt-1 last:pb-1"
               >
-                <div className="bg-primary/10 rounded-full p-3 inline-block mb-4">
-                  {feature.icon}
+                <div className="flex flex-col items-center">
+                  <span className="flex size-8 items-center justify-center rounded-full border bg-background font-mono text-xs text-muted-foreground">
+                    {item.step}
+                  </span>
+                  {index < 2 && <div className="mt-2 h-full w-px bg-border" />}
                 </div>
-                <h3 className="font-semibold text-xl mb-2">{feature.title}</h3>
-                <p className="text-muted-foreground">{feature.description}</p>
-              </motion.div>
+                <div className="space-y-1 pb-2">
+                  <h2 className="font-medium">{item.title}</h2>
+                  <p className="text-sm leading-6 text-muted-foreground">
+                    {item.detail}
+                  </p>
+                </div>
+              </div>
             ))}
           </div>
-        </motion.div>
-      </div>
+        </Card>
+      </section>
 
-      {/* CTA Section */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        whileInView={{ opacity: 1 }}
-        viewport={{ once: true }}
-        transition={{ duration: 0.6 }}
-        className="w-full max-w-7xl px-6 py-24 text-center"
-      >
-        <div className="max-w-3xl mx-auto">
-          <h2 className="text-3xl font-bold mb-4">Ready to understand your code better?</h2>
-          <p className="text-muted-foreground mb-8">
-            Join developers who are saving hours every week by using AI to navigate their codebase.
-          </p>
-          <Link href="/dashboard">
-            <Button size="lg" className="rounded-full px-8">
-              Start for Free
-            </Button>
-          </Link>
-        </div>
-      </motion.div>
-
-      {/* Footer */}
-      <footer className="w-full border-t py-8 text-center text-sm text-muted-foreground">
-        <div className="max-w-7xl mx-auto px-6">
-          <p className="mb-2">
-            Built with ❤️ using Next.js, Prisma, pgvector, and AI.
-          </p>
-          <div className="flex justify-center gap-4 mt-4">
-            <Link href="/about" className="hover:text-foreground transition-colors">About</Link>
-            <Link href="/blog" className="hover:text-foreground transition-colors">Blog</Link>
-            <Link href="/docs" className="hover:text-foreground transition-colors">Docs</Link>
-            <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy</Link>
+      <section className="border-y bg-muted/20">
+        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+          <div className="mb-8 max-w-xl space-y-2">
+            <p className="text-sm font-medium text-primary">
+              Built around your source
+            </p>
+            <h2 className="text-2xl font-semibold tracking-tight">
+              A clearer way into an unfamiliar codebase.
+            </h2>
+            <p className="text-sm leading-6 text-muted-foreground">
+              DevSyncAI focuses on making repository context visible and
+              verifiable—not just producing a chat response.
+            </p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-3">
+            {capabilities.map(({ icon: Icon, title, description }) => (
+              <Card key={title} className="bg-card">
+                <CardHeader>
+                  <div className="mb-2 flex size-9 items-center justify-center rounded-md bg-primary/10 text-primary">
+                    <Icon className="size-4" />
+                  </div>
+                  <CardTitle className="text-base">{title}</CardTitle>
+                  <CardDescription className="leading-6">
+                    {description}
+                  </CardDescription>
+                </CardHeader>
+              </Card>
+            ))}
           </div>
         </div>
+      </section>
+
+      <footer className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-8 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <p>DevSyncAI · Repository intelligence</p>
+        <p>
+          Answers can be incomplete; verify important conclusions against
+          source.
+        </p>
       </footer>
-    </div>
-  )
+    </main>
+  );
 }

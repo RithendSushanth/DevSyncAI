@@ -1,29 +1,60 @@
-import { SidebarProvider } from '@/components/ui/sidebar'
-import { UserButton } from '@clerk/nextjs'
-import React from 'react'
-import { AppSidebar } from './dashboard/app-sidebar'
+"use client";
 
-const SidebarLayout = ({ children }: { children: React.ReactNode }) => {
-    return (
-        <div>
-            <SidebarProvider>
-                <AppSidebar />
-                <main className='w-full m-2'>
-                    <div className='flex items-center gap-2 border-sidebar-border bg-sidebar border shadow rounded-md p-2 px-4'>
-                        {/* <SearchBar /> */}
-                        <div className='ml-auto'></div>
-                        <UserButton />
-                    </div>
-                    <div className='h-4'></div>
+import { UserButton } from "@clerk/nextjs";
+import { FolderGit2, PanelTop } from "lucide-react";
 
-                    {/* main content */}
-                    <div className='border-sidebar-border bg-sidebar border shadow rounded-md overflow-y-scroll h-[calc(100vh-6rem)] p-4'>
-                        {children}
-                    </div>
-                </main>
-            </SidebarProvider>
-        </div>
-    )
+import { Badge } from "@/components/ui/badge";
+import {
+  SidebarInset,
+  SidebarProvider,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
+import useProject from "@/hooks/use-project";
+import { AppSidebar } from "./dashboard/app-sidebar";
+
+export default function ProtectedLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const { project } = useProject();
+
+  return (
+    <SidebarProvider>
+      <AppSidebar />
+      <SidebarInset className="min-w-0 bg-background">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:px-6">
+          <div className="flex items-center gap-3">
+            <SidebarTrigger aria-label="Toggle navigation" />
+            <div className="flex items-center gap-2">
+              <span className="hidden text-sm font-medium text-muted-foreground sm:inline">
+                <PanelTop className="mr-1.5 inline size-4" />
+                Engineering workspace
+              </span>
+              {project ? (
+                <>
+                  <span className="hidden text-muted-foreground/40 sm:inline">/</span>
+                  <div className="flex items-center gap-2 text-sm font-medium">
+                    <FolderGit2 className="size-4 text-primary" />
+                    <span className="max-w-[180px] truncate font-semibold sm:max-w-[260px]">
+                      {project.name}
+                    </span>
+                    {project.defaultBranch && (
+                      <Badge variant="outline" className="hidden text-[10px] sm:inline-flex">
+                        {project.defaultBranch}
+                      </Badge>
+                    )}
+                  </div>
+                </>
+              ) : null}
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <UserButton />
+          </div>
+        </header>
+        <div className="min-h-[calc(100svh-3.5rem)]">{children}</div>
+      </SidebarInset>
+    </SidebarProvider>
+  );
 }
-
-export default SidebarLayout

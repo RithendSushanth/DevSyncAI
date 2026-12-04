@@ -27,3 +27,15 @@ You can check out the [create-t3-app GitHub repository](https://github.com/t3-os
 ## How do I deploy this?
 
 Follow our deployment guides for [Vercel](https://create.t3.gg/en/deployment/vercel), [Netlify](https://create.t3.gg/en/deployment/netlify) and [Docker](https://create.t3.gg/en/deployment/docker) for more information.
+
+## Application logging
+
+Server workflows emit structured JSON logs with an ISO timestamp, level, event name, and a correlation ID. Repository indexing, Gemini embeddings, retrieval and agent runs, GitHub commit/PR sync, tRPC procedures, and API failures include project/job identifiers and durations where available.
+
+Set `LOG_LEVEL` to `debug`, `info`, `warn`, or `error` to control output (default: `info`). Logs redact authorization values, tokens, API keys, secrets, cookies, and repository question/source content fields. They intentionally omit raw repository source, prompts, diffs, patches, and user questions.
+
+## Repository indexing and RAG
+
+Repository indexing sends code chunks to Gemini's batch embedding endpoint in groups of up to 100, preserving each chunk's file and line metadata. File summaries and embeddings are generated concurrently with bounded file-level concurrency. Unchanged files are reused on incremental re-indexes.
+
+Apply pending database migrations with `npm run db:migrate`. This includes a PostgreSQL GIN full-text index used alongside pgvector search. Repository Q&A keeps the last three turns in page memory for follow-up questions; each response still uses fresh repository retrieval as its only source for code claims. Clearing conversation context removes that temporary history.

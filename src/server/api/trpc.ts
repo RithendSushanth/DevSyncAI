@@ -11,7 +11,10 @@ import superjson from "superjson";
 import { ZodError } from "zod";
 
 import { db } from "@/server/db";
-import { auth } from "@clerk/nextjs/server";
+import type { PrismaClient, ProjectRole } from "@prisma/client";
+import { auth, clerkClient } from "@clerk/nextjs/server";
+import { logSecurityAuditEvent } from "@/lib/audit-logger";
+import { createServerLogger } from "@/lib/server-logger";
 
 /**
  * 1. CONTEXT
@@ -81,37 +84,71 @@ export const createTRPCRouter = t.router;
  * network latency that would occur in production but not in local development.
  */
 
+export async function ensureLocalUser(userId: string) {
+  const client = await clerkClient();
+  const clerkUser = await client.users.getUser(userId);
+  const emailAddress = clerkUser.emailAddresses[0]?.emailAddress;
+
+  return db.user.upsert({
+    where: { id: userId },
+    create: {
+      id: userId,
+      emailAddress: emailAddress ?? null,
+      imageUrl: clerkUser.imageUrl,
+      firstName: clerkUser.firstName,
+      lastName: clerkUser.lastName,
+    },
+    update: {
+      emailAddress: emailAddress ?? null,
+      imageUrl: clerkUser.imageUrl,
+      firstName: clerkUser.firstName,
+      lastName: clerkUser.lastName,
+    },
+  });
+}
+
 const isAuthenticated = t.middleware(async ({ next, ctx }) => {
   const user = await auth();
-  if (!user) {
+  if (!user.userId) {
+    await logSecurityAuditEvent({
+      action: "AUTH_UNAUTHORIZED",
+      reason: "Unauthenticated tRPC request rejected",
+    });
     throw new TRPCError({
       code: "UNAUTHORIZED",
       message: "Not authenticated",
     });
   }
+  await ensureLocalUser(user.userId);
   return next({
     ctx: {
       ...ctx,
       user,
     },
   });
-})
+});
 
-const timingMiddleware = t.middleware(async ({ next, path }) => {
-  const start = Date.now();
-
+const developmentDelayMiddleware = t.middleware(async ({ next }) => {
   if (t._config.isDev) {
-    // artificial delay in dev
     const waitMs = Math.floor(Math.random() * 400) + 100;
     await new Promise((resolve) => setTimeout(resolve, waitMs));
   }
 
-  const result = await next();
+  return next();
+});
 
-  const end = Date.now();
-  console.log(`[TRPC] ${path} took ${end - start}ms to execute`);
+const loggingMiddleware = t.middleware(async ({ next, path }) => {
+  const logger = createServerLogger({ procedure: path });
+  const elapsed = logger.startTimer();
 
-  return result;
+  try {
+    const result = await next();
+    logger.info("trpc.procedure_succeeded", { durationMs: elapsed() });
+    return result;
+  } catch (error) {
+    logger.error("trpc.procedure_failed", { error, durationMs: elapsed() });
+    throw error;
+  }
 });
 
 /**
@@ -121,5 +158,88 @@ const timingMiddleware = t.middleware(async ({ next, path }) => {
  * guarantee that a user querying is authorized, but you can still access user session data if they
  * are logged in.
  */
-export const publicProcedure = t.procedure.use(timingMiddleware);
-export const protectedProcedure = t.procedure.use(isAuthenticated);
+export const publicProcedure = t.procedure
+  .use(developmentDelayMiddleware)
+  .use(loggingMiddleware);
+export const protectedProcedure = t.procedure
+  .use(loggingMiddleware)
+  .use(isAuthenticated);
+
+export async function requireProjectMembership(
+  db: PrismaClient,
+  userId: string,
+  projectId: string,
+) {
+  const membership = await db.userToProject.findUnique({
+    where: {
+      userId_projectId: {
+        userId,
+        projectId,
+      },
+    },
+  });
+
+  if (!membership) {
+    await logSecurityAuditEvent({
+      action: "AUTH_FORBIDDEN",
+      userId,
+      projectId,
+      reason: "Project membership check failed",
+    });
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "You do not have access to this project",
+    });
+  }
+
+  const project = await db.project.findFirst({
+    where: {
+      id: projectId,
+      deletedAt: null,
+    },
+  });
+
+  if (!project) {
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: "Project not found",
+    });
+  }
+
+  return project;
+}
+
+export async function requireProjectRole(
+  db: PrismaClient,
+  userId: string,
+  projectId: string,
+  allowedRoles: ProjectRole[],
+) {
+  const membership = await db.userToProject.findUnique({
+    where: {
+      userId_projectId: { userId, projectId },
+    },
+  });
+
+  if (!membership) {
+    await logSecurityAuditEvent({
+      action: "AUTH_FORBIDDEN",
+      userId,
+      projectId,
+      reason: "Project membership check failed",
+    });
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "You do not have access to this project",
+    });
+  }
+
+  if (!allowedRoles.includes(membership.role)) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Your project role does not permit this action",
+    });
+  }
+
+  return membership;
+}

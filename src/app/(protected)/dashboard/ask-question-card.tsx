@@ -1,316 +1,366 @@
-'use client'
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/textarea';
-import useProject from '@/hooks/use-project';
-import Image from 'next/image';
-import React from 'react';
-import { askQuestion } from './actions';
-import { readStreamableValue } from 'ai/rsc';
+"use client";
+
 import MDEditor from "@uiw/react-md-editor";
-import CodeReferences from './code-references';
-import { api } from '@/trpc/react';
-import { toast } from 'sonner';
-import useRefetch from '@/hooks/use-refetch';
-import { Brain, Save, Send, Sparkles, X } from 'lucide-react';
+import { readStreamableValue } from "ai/rsc";
+import {
+  Check,
+  Copy,
+  HelpCircle,
+  LoaderCircle,
+  RotateCcw,
+  Save,
+  Send,
+  Sparkles,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+
+import { ErrorBanner } from "@/components/error-banner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
+import useProject from "@/hooks/use-project";
+import useRefetch from "@/hooks/use-refetch";
+import { api } from "@/trpc/react";
+
+import CodeReferences, { type CodeReference } from "./code-references";
+import { askQuestion } from "./actions";
+
+const sampleQuestions = [
+  "Where is authentication handled and how are requests authorized?",
+  "How does repository indexing and code chunking work?",
+  "What are the main database models and relationships?",
+  "How does GitHub pull request synchronization operate?",
+];
+
+type ConversationMessage = {
+  role: "user" | "assistant";
+  content: string;
+};
 
 const AskQuestionCard = () => {
-    const { project } = useProject();
-    const [question, setQuestion] = React.useState('');
-    const [open, setOpen] = React.useState(false);
-    const [loading, setLoading] = React.useState(false);
-    const [filesReferences, setFilesReferences] = React.useState<{ fileName: string, sourceCode: string, summary: string }[]>([]);
-    const [answers, setAnswers] = React.useState('');
-    const saveAnswer = api.project.saveAnswer.useMutation();
-    const refetch = useRefetch();
+  const { project } = useProject();
+  const activeProjectId = useRef(project?.id);
+  const requestGeneration = useRef(0);
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [references, setReferences] = useState<CodeReference[]>([]);
+  const [isAsking, setIsAsking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [answerError, setAnswerError] = useState<string | null>(null);
+  const [conversationHistory, setConversationHistory] = useState<
+    ConversationMessage[]
+  >([]);
+  const saveAnswer = api.project.saveAnswer.useMutation();
+  const refetch = useRefetch();
 
-    const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-        e.preventDefault();
-        if (!project?.id || !question.trim()) return;
-        
-        setAnswers('');
-        setFilesReferences([]);
-        setLoading(true);
+  useEffect(() => {
+    activeProjectId.current = project?.id;
+    requestGeneration.current += 1;
+    setQuestion("");
+    setConversationHistory([]);
+    setAnswer("");
+    setReferences([]);
+    setAnswerError(null);
+    setIsAsking(false);
+  }, [project?.id]);
 
-        try {
-            const { output, filesReferences } = await askQuestion(question, project.id);
-            setOpen(true);
-            setFilesReferences(filesReferences);
+  const handleAsk = async (queryText?: string) => {
+    const textToAsk = queryText ?? question;
+    if (!project?.id || !textToAsk.trim() || isAsking) return;
+    const requestId = ++requestGeneration.current;
+    const requestProjectId = project.id;
+    const recentHistory =
+      activeProjectId.current === project.id
+        ? conversationHistory.slice(-6)
+        : [];
 
-            for await (const delta of readStreamableValue(output)) {
-                if (delta) {
-                    setAnswers(ans => ans + delta);
-                }
-            }
-        } catch (error) {
-            toast.error("Failed to process your question. Please try again.");
-        } finally {
-            setLoading(false);
+    if (queryText) {
+      setQuestion(queryText);
+    }
+
+    setAnswer("");
+    setReferences([]);
+    setAnswerError(null);
+    setIsAsking(true);
+
+    try {
+      const result = await askQuestion(textToAsk, project.id, recentHistory);
+      if (
+        requestGeneration.current !== requestId ||
+        activeProjectId.current !== requestProjectId
+      ) {
+        return;
+      }
+      setReferences(result.filesReferences);
+      let generatedAnswer = "";
+      for await (const delta of readStreamableValue(result.output)) {
+        if (delta) {
+          generatedAnswer += delta;
+          if (
+            requestGeneration.current === requestId &&
+            activeProjectId.current === requestProjectId
+          ) {
+            setAnswer((current) => current + delta);
+          }
         }
-    };
+      }
+      if (
+        generatedAnswer.trim() &&
+        requestGeneration.current === requestId &&
+        activeProjectId.current === requestProjectId
+      ) {
+        setConversationHistory((current) =>
+          [
+            ...current,
+            { role: "user" as const, content: textToAsk },
+            { role: "assistant" as const, content: generatedAnswer },
+          ].slice(-6),
+        );
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "The answer could not be generated.";
+      if (
+        requestGeneration.current === requestId &&
+        activeProjectId.current === requestProjectId
+      ) {
+        setAnswerError(message);
+        toast.error(message);
+      }
+    } finally {
+      if (requestGeneration.current === requestId) {
+        setIsAsking(false);
+      }
+    }
+  };
 
-    const handleSaveAnswer = () => {
-        if (!project?.id) return;
-        
-        saveAnswer.mutate({
-            projectId: project.id,
-            question,
-            answer: answers,
-            filesReferences
-        }, {
-            onSuccess: () => {
-                toast.success("Answer saved successfully");
-                refetch();
-                setOpen(false);
-            },
-            onError: () => {
-                toast.error("Error saving answer");
-            }
-        });
-    };
+  const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await handleAsk();
+  };
 
-    return (
-        <div className="w-full px-4">
-            {/* Dialog for displaying the answer */}
-            <Dialog open={open} onOpenChange={setOpen}>
-                <DialogContent className="sm:max-w-[90vw] w-full max-h-[95vh] flex flex-col p-0 rounded-xl">
-                    <DialogHeader className="border-b p-6 bg-gradient-to-r from-indigo-50 to-purple-50">
-                        <div className="flex items-center justify-between w-full">
-                            <div className="flex items-center gap-4">
-                                <div className="bg-gradient-to-r from-purple-500 to-indigo-600 p-3 rounded-xl">
-                                    <Sparkles className="h-8 w-8 text-white" />
-                                </div>
-                                <DialogTitle className="text-2xl font-bold">AI Response</DialogTitle>
-                            </div>
-                            <div className="flex items-center gap-4">
-                                <Button 
-                                    variant="outline" 
-                                    size="lg"
-                                    disabled={saveAnswer.isPending} 
-                                    onClick={handleSaveAnswer}
-                                    className="flex items-center gap-2 hover:bg-indigo-50 transition-colors h-12 text-lg px-6"
-                                >
-                                    <Save className="h-5 w-5" />
-                                    {saveAnswer.isPending ? 'Saving...' : 'Save Answer'}
-                                </Button>
-                                <Button 
-                                    variant="ghost" 
-                                    size="icon" 
-                                    onClick={() => setOpen(false)}
-                                    className="rounded-full hover:bg-gray-200 h-12 w-12"
-                                >
-                                    <X className="h-6 w-6" />
-                                </Button>
-                            </div>
-                        </div>
-                        <CardDescription className="mt-4 text-gray-500 text-lg">
-                            <span className="font-medium">Question:</span> {question}
-                        </CardDescription>
-                    </DialogHeader>
-                    
-                    <div className="relative flex-1 overflow-hidden flex flex-col p-6">
-                        <div className="flex-1 overflow-y-auto p-6 bg-gray-50 rounded-xl">
-                            <MDEditor.Markdown 
-                                source={answers || "Generating response..."} 
-                                className="prose prose-lg max-w-none" 
-                            />
-                        </div>
-                        
-                        {filesReferences.length > 0 && (
-                            <div className="mt-6">
-                                <h3 className="font-medium text-xl text-gray-700 mb-4 flex items-center gap-2">
-                                    <span className="h-2 w-2 rounded-full bg-indigo-500"></span>
-                                    <span className="h-2 w-2 rounded-full bg-indigo-500"></span>
-                                    <span className="h-2 w-2 rounded-full bg-indigo-500"></span>
-                                    <span>Code References</span>
-                                </h3>
-                                <CodeReferences filesReferences={filesReferences} />
-                            </div>
-                        )}
-                    </div>
+  const onCopy = async () => {
+    if (!answer) return;
+    try {
+      await navigator.clipboard.writeText(answer);
+      setCopied(true);
+      toast.success("Answer copied to clipboard");
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("Could not copy answer to clipboard");
+    }
+  };
 
-                    <DialogFooter className="p-6 border-t flex justify-between items-center bg-gray-50">
-                        <span className="text-sm text-gray-500">
-                            Powered by AI - Responses may need verification
-                        </span>
-                        <Button 
-                            variant="default" 
-                            size="lg" 
-                            onClick={() => setOpen(false)}
-                            className="bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white h-12 px-8 text-lg"
-                        >
-                            Close
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+  const onSave = () => {
+    if (!project?.id || !answer.trim() || !question.trim()) return;
 
-            {/* Question input card */}
-            <Card className="w-full border-2 border-gray-200 shadow-lg hover:shadow-xl transition-shadow rounded-2xl overflow-hidden my-8">
-                <CardHeader className="bg-gradient-to-r from-indigo-50 to-purple-50 border-b p-8">
-                    <div className="flex items-center gap-5">
-                        <div className="bg-gradient-to-r from-indigo-500 to-purple-600 p-4 rounded-xl shadow-md">
-                            <Brain className="h-8 w-8 text-white" />
-                        </div>
-                        <div>
-                            <CardTitle className="text-2xl font-bold bg-gradient-to-r from-indigo-700 to-purple-700 bg-clip-text text-transparent">
-                                Ask AI Assistant
-                            </CardTitle>
-                            <CardDescription className="text-gray-600 text-lg mt-2">
-                                Get instant help with your code repository
-                            </CardDescription>
-                        </div>
-                    </div>
-                </CardHeader>
-                
-                <CardContent className="p-8">
-                    <form onSubmit={onSubmit} className="space-y-6">
-                        <div className="relative">
-                            <Textarea
-                                placeholder="How can I optimize the authentication flow? Which files handle user registration?"
-                                className="resize-none min-h-[180px] p-6 border-2 border-gray-200 rounded-xl focus:ring-4 focus:ring-indigo-300 focus:border-indigo-500 transition-all text-lg"
-                                value={question}
-                                onChange={e => setQuestion(e.target.value)}
-                                disabled={loading}
-                            />
-                        </div>
-                        
-                        <Button 
-                            type="submit" 
-                            disabled={loading || !question.trim()}
-                            className="w-full flex items-center justify-center gap-3 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white transition-all py-8 text-xl font-medium rounded-xl"
-                        >
-                            {loading ? (
-                                <>
-                                    <div className="h-6 w-6 rounded-full border-3 border-white border-t-transparent animate-spin"></div>
-                                    <span>Processing question...</span>
-                                </>
-                            ) : (
-                                <>
-                                    <Send className="h-6 w-6" />
-                                    <span>Ask AI Assistant</span>
-                                </>
-                            )}
-                        </Button>
-                    </form>
-                </CardContent>
-                
-                <CardFooter className="bg-gray-50 px-8 py-5 border-t text-center text-base text-gray-500">
-                    Be specific with your questions for better results
-                </CardFooter>
-            </Card>
-        </div>
+    saveAnswer.mutate(
+      {
+        projectId: project.id,
+        question,
+        answer,
+        filesReferences: references,
+      },
+      {
+        onSuccess: async () => {
+          toast.success("Answer saved to this repository");
+          await refetch();
+        },
+        onError: (error) =>
+          toast.error(`Could not save answer: ${error.message}`),
+      },
     );
+  };
+
+  return (
+    <div className="space-y-5">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Sparkles className="size-4 text-primary" />
+            Ask your codebase
+          </CardTitle>
+          <CardDescription>
+            Ask a specific question. Answers use retrieved repository code and
+            include source references with exact line numbers.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {conversationHistory.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2">
+              <p className="text-xs text-muted-foreground">
+                Follow-up context is enabled for the last{" "}
+                {conversationHistory.length} conversation messages. Answers are
+                still grounded in freshly retrieved repository code.
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={isAsking}
+                onClick={() => setConversationHistory([])}
+              >
+                Clear context
+              </Button>
+            </div>
+          )}
+          <form onSubmit={onSubmit} className="space-y-3">
+            <Textarea
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              placeholder="e.g. Where is authentication handled, and how does a request get authorized?"
+              maxLength={4000}
+              rows={3}
+              disabled={isAsking || !project?.id}
+              aria-label="Question about this repository"
+            />
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <span className="text-xs text-muted-foreground">
+                {project?.id
+                  ? "Repository source code is treated as untrusted evidence."
+                  : "Select a repository from the sidebar to ask questions."}
+              </span>
+              <Button
+                type="submit"
+                disabled={isAsking || !question.trim() || !project?.id}
+              >
+                {isAsking ? (
+                  <LoaderCircle className="mr-2 size-4 animate-spin" />
+                ) : (
+                  <Send className="mr-2 size-4" />
+                )}
+                {isAsking ? "Searching and answering…" : "Ask question"}
+              </Button>
+            </div>
+          </form>
+
+          {project?.id && !isAsking && !answer && (
+            <div className="space-y-1.5 border-t pt-3">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <HelpCircle className="size-3.5" />
+                Sample questions:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {sampleQuestions.map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    onClick={() => handleAsk(sample)}
+                    className="rounded-full border bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:bg-muted hover:text-foreground"
+                  >
+                    {sample}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {answerError && (
+        <ErrorBanner
+          title="Answer generation failed"
+          error={answerError}
+          onRetry={() => handleAsk()}
+          isRetrying={isAsking}
+        />
+      )}
+
+      {(answer || isAsking) && (
+        <Card className="overflow-hidden">
+          <CardHeader className="flex flex-col justify-between gap-4 border-b bg-muted/20 pb-4 sm:flex-row sm:items-start">
+            <div className="min-w-0 space-y-1">
+              <CardTitle className="text-base">Answer</CardTitle>
+              <CardDescription className="line-clamp-2 break-words">
+                {question}
+              </CardDescription>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setAnswer("");
+                  setReferences([]);
+                  setAnswerError(null);
+                }}
+                disabled={isAsking}
+                title="Clear answer"
+              >
+                <RotateCcw className="mr-1.5 size-3.5" />
+                Clear
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onCopy}
+                disabled={!answer.trim() || isAsking}
+                title="Copy markdown answer"
+              >
+                {copied ? (
+                  <Check className="mr-1.5 size-3.5 text-emerald-600" />
+                ) : (
+                  <Copy className="mr-1.5 size-3.5" />
+                )}
+                {copied ? "Copied" : "Copy"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onSave}
+                disabled={isAsking || !answer.trim() || saveAnswer.isPending}
+              >
+                <Save className="mr-1.5 size-3.5" />
+                {saveAnswer.isPending ? "Saving…" : "Save"}
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-6 p-5 sm:p-6">
+            {answer ? (
+              <div data-color-mode="light" className="min-w-0">
+                <MDEditor.Markdown source={answer} />
+              </div>
+            ) : (
+              <div className="flex items-center gap-2.5 py-4 text-sm text-muted-foreground">
+                <LoaderCircle className="size-4 animate-spin text-primary" />
+                Retrieving relevant code chunks and synthesizing response…
+              </div>
+            )}
+            {references.length > 0 && (
+              <section className="space-y-3 border-t pt-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-medium">Retrieved Sources</h3>
+                    <p className="text-sm text-muted-foreground">
+                      Repository sections used to ground this answer.
+                    </p>
+                  </div>
+                  <Badge variant="outline" className="text-xs">
+                    {references.length}{" "}
+                    {references.length === 1 ? "reference" : "references"}
+                  </Badge>
+                </div>
+                <CodeReferences filesReferences={references} />
+              </section>
+            )}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
 };
 
 export default AskQuestionCard;
-
-
-
-
-// 'use client'
-// import { Button } from '@/components/ui/button';
-// import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-// import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-// import { Textarea } from '@/components/ui/textarea';
-// import useProject from '@/hooks/use-project';
-// import Image from 'next/image';
-// import React from 'react';
-// import { askQuestion } from './actions';
-// import { readStreamableValue } from 'ai/rsc';
-// import MDEditor from "@uiw/react-md-editor"
-// import CodeReferences from './code-references';
-// import { api } from '@/trpc/react';
-// import { toast } from 'sonner';
-// import useRefetch from '@/hooks/use-refetch';
-
-// const AskQuestionCard = () => {
-//     const { project } = useProject();
-//     const [question, setQuestion] = React.useState('');
-//     const [open, setOpen] = React.useState(false);
-//     const [loading, setLoading] = React.useState(false);
-//     const [filesReferences, setFilesReferences] = React.useState<{ fileName: string, sourceCode: string, summary: string }[]>([]);
-//     const [answers, setAnswers] = React.useState('');
-//     const saveAnswer = api.project.saveAnswer.useMutation()
-
-//     const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-//         setAnswers('')
-//         setFilesReferences([])
-//         e.preventDefault();
-//         if (!project?.id) return
-//         setLoading(true)
-
-//         const { output, filesReferences } = await askQuestion(question, project.id)
-//         setOpen(true);
-//         setFilesReferences(filesReferences)
-
-//         for await (const delta of readStreamableValue(output)) {
-//             if (delta) {
-//                 setAnswers(ans => ans + delta)
-//             }
-//         }
-//         setLoading(false)
-//     }
-//     const refetch = useRefetch()
-
-//     return (
-//         <div>
-//             <Dialog open={open} onOpenChange={setOpen}>
-//                 <DialogContent className='sm:max-w-[80vw]'>
-//                     <DialogHeader>
-//                         <div className="flex items-center gap-2">
-//                             <DialogTitle>
-//                                 <Image src={'/vercel.svg'} width={40} height={40} alt="Project Image" />
-//                             </DialogTitle>
-//                             <Button disabled={saveAnswer.isPending} variant={'outline'} onClick={() => {
-//                                 saveAnswer.mutate({
-//                                     projectId: project!.id,
-//                                     question,
-//                                     answer: answers,
-//                                     filesReferences
-//                                 }, {
-//                                     onSuccess: () => {
-//                                         toast.success("Answer saved successfully")
-//                                         refetch()
-//                                     },
-//                                     onError: () => {
-//                                         toast.error("Error saving answer")
-//                                     }
-//                                 })
-//                             }}>
-//                                 Save Answer
-//                             </Button>
-//                         </div>
-//                     </DialogHeader>
-//                     <MDEditor.Markdown source={answers} className='max-w-[70vw] h-full max-h-[40vh] overflow-scroll' />
-//                     <div className='h-4'></div>
-//                     <CodeReferences filesReferences={filesReferences} />
-//                     <Button type='button' onClick={() => { setOpen(false) }}>Close</Button>
-//                     <p>Your question has been submitted!</p>
-//                 </DialogContent>
-//             </Dialog>
-//             <Card className='relative w-full'>
-//                 <CardHeader>
-//                     <CardTitle>Ask a question</CardTitle>
-//                 </CardHeader>
-//                 <CardContent>
-//                     <form onSubmit={onSubmit}>
-//                         <Textarea
-//                             placeholder="Which file should I edit to change the home page?"
-//                             className='resize-none'
-//                             value={question}
-//                             onChange={e => setQuestion(e.target.value)}
-//                         />
-//                         <div className='h-4'></div>
-//                         <Button type='submit' disabled={loading}>
-//                             Ask AI
-//                         </Button>
-//                     </form>
-//                 </CardContent>
-//             </Card>
-//         </div>
-//     )
-// }
-
-// export default AskQuestionCard;
